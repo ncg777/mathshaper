@@ -177,6 +177,20 @@ try
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
     editor->setSize(680, 460);
     expect(editor->getWidth() == 680, "Resizable editor");
+    juce::ComboBox* modeMenu = nullptr;
+    juce::TextButton* curveButton = nullptr;
+    for (auto* child : editor->getChildren())
+    {
+        if (child->getTitle() == "Oversampling")
+            modeMenu = dynamic_cast<juce::ComboBox*>(child);
+        if (child->getTitle() == "Choose a transfer curve")
+            curveButton = dynamic_cast<juce::TextButton*>(child);
+    }
+    expect(modeMenu && modeMenu->getItemText(0).toStdString() == "1\xc3\x97 oversampling"
+                    && modeMenu->getItemText(1).toStdString() == "4\xc3\x97 oversampling",
+           "Oversampling uses the multiplication character");
+    expect(curveButton && curveButton->getButtonText().toStdString().ends_with("\xe2\x96\xbe"),
+           "Curve picker uses a single down arrow");
     return 0;
 }
 catch (const std::exception& error)

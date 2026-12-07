@@ -192,7 +192,7 @@ public:
         g.setFont(11.0f);
         for (const float value : {-1.0f, 0.0f, 1.0f})
         {
-            const juce::String tick(value < 0 ? "−1" : value > 0 ? "+1" : "0");
+            const auto tick = label(value < 0 ? "−1" : value > 0 ? "+1" : "0");
             g.drawText(tick, juce::Rectangle<float>(point(value, -1).x - 13, plot.getBottom() + 3, 26, 15),
                        juce::Justification::centred);
             g.drawText(tick, juce::Rectangle<float>(22, point(-1, value).y - 8, 21, 16),
@@ -348,7 +348,7 @@ private:
         if (!minimum || !maximum || !step || *minimum >= *maximum || *minimum < -1e6 || *maximum > 1e6
             || *step <= 0 || *step > *maximum - *minimum)
         {
-            message.setText("Use −1e6 ≤ Min < Max ≤ 1e6 and 0 < Step ≤ range.", juce::dontSendNotification);
+            message.setText(label("Use −1e6 ≤ Min < Max ≤ 1e6 and 0 < Step ≤ range."), juce::dontSendNotification);
             return;
         }
         owner.processor.editShape([&](ShapeSettings& shape)
@@ -420,8 +420,8 @@ Editor::Editor(Processor& owner)
         processor.editShape([this](ShapeSettings& shape) { shape.expression = formula.getText().toStdString(); });
     };
     quality.setTitle("Oversampling");
-    quality.addItem("1× oversampling", 1);
-    quality.addItem("4× oversampling", 4);
+    quality.addItem(label("1× oversampling"), 1);
+    quality.addItem(label("4× oversampling"), 4);
     quality.onChange = [this]
     {
         processor.editShape([this](ShapeSettings& shape) { shape.oversampling = quality.getSelectedId(); });
@@ -508,7 +508,7 @@ void Editor::updateView(const Processor::View& view)
     {
         displayedEdit = view.edit;
         const auto* selected = findBuiltin(view.shape.curve);
-        curve.setButtonText((custom ? juce::String("Custom") : label(selected->title)) + "  ▾");
+        curve.setButtonText((custom ? juce::String("Custom") : label(selected->title)) + label("  ▾"));
         quality.setSelectedId(view.shape.oversampling, juce::dontSendNotification);
         formula.setVisible(custom);
         counter.setVisible(custom);
@@ -556,9 +556,9 @@ void Editor::updateView(const Processor::View& view)
     }
     const bool isError = view.requested == view.validated && !view.preview.valid();
     const auto info = isError ? label(view.preview.error) + " Dry bypass."
-                    : view.requested != view.validated ? juce::String("Validating formula…")
+                    : view.requested != view.validated ? label("Validating formula…")
                     : view.audible != view.validated && !processor.bypassParameter().get()
-                        ? juce::String("Curve update pending…") : juce::String{};
+                        ? label("Curve update pending…") : juce::String{};
     if (status.getText() != info)
     {
         status.setColour(juce::Label::textColourId, isError ? errorColour : muted);
