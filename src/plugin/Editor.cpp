@@ -1,6 +1,9 @@
 #include "Editor.h"
 
-#include <charconv>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
 
 namespace mathshaper
 {
@@ -17,20 +20,18 @@ juce::String label(std::string_view value)
 
 juce::String numeric(double value)
 {
-    char buffer[64];
-    const auto converted = std::to_chars(std::begin(buffer), std::end(buffer), value);
-    return juce::String::fromUTF8(buffer, int(converted.ptr - buffer));
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream << std::setprecision(std::numeric_limits<double>::max_digits10) << value;
+    return label(stream.str());
 }
 
 std::optional<double> readNumber(const juce::TextEditor& field)
 {
-    auto str = field.getText().trim().toStdString();
-    if (!str.empty() && str.front() == '+')
-        str.erase(0, 1);
+    std::istringstream stream(field.getText().trim().toStdString());
+    stream.imbue(std::locale::classic());
     double value = 0;
-    const auto result = std::from_chars(str.data(), str.data() + str.size(), value);
-    if (!str.empty() && result.ec == std::errc{} && result.ptr == str.data() + str.size()
-        && std::isfinite(value))
+    if (stream >> value && stream.peek() == std::char_traits<char>::eof() && std::isfinite(value))
         return value;
     return {};
 }
