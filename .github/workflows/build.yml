@@ -1,0 +1,148 @@
+name: Build and validate VST3
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }} VST3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-2022
+            preset: windows-release
+          - platform: Linux
+            runner: ubuntu-22.04
+            preset: linux-release
+          - platform: macOS
+            runner: macos-15
+            preset: macos-universal-release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Install Linux build and validation dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libasound2-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev xvfb xauth
+      - name: Check version and log environment
+        id: version
+        run: |
+          cmake --version
+          version="$(sed -nE 's/^project\(mathshaper VERSION ([0-9.]+) LANGUAGES.*/\1/p' CMakeLists.txt)"
+          test -n "$version"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Configure and build
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: |
+          cmake --preset "$PRESET"
+          cmake --build --preset "$PRESET" --parallel 2
+      - name: Run compatibility tests
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a ctest --preset "$PRESET" --output-on-failure
+          else
+            ctest --preset "$PRESET" --output-on-failure
+          fi
+      - name: Package and validate the extracted bundle
+        env:
+          PRESET: ${{ matrix.preset }}
+          VERSION: ${{ steps.version.outputs.value }}
+          LEVEL: ${{ github.ref_type == 'tag' && '10' || '5' }}
+        run: |
+          python tools/ci/package.py "$RUNNER_OS" --work out --version "$VERSION" --level "$LEVEL" \
+            --bundle "build/$PRESET/mathshaper_artefacts/Release/VST3/mathshaper.vst3" \
+            --juce "build/$PRESET/_deps/juce-src"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mathshaper-${{ matrix.platform }}
+          path: |
+            out/packages/*.zip
+            out/packages/*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: logs-${{ matrix.platform }}
+          path: |
+            out/validation/pluginval.log
+            build/*/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+  mac-intel:
+    name: Validate the universal archive on Intel
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mathshaper-macOS
+          path: packages
+      - name: Validate the Intel slice
+        env:
+          LEVEL: ${{ github.ref_type == 'tag' && '10' || '5' }}
+        run: python tools/ci/package.py macOS --work out --archive packages/mathshaper-*-macos-universal.zip --level "$LEVEL"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: logs-macOS-Intel
+          path: out/validation/pluginval.log
+          if-no-files-found: ignore
+
+  release:
+    name: Stage the tested archives as a draft release
+    if: github.ref_type == 'tag'
+    needs: [build, mac-intel]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: mathshaper-*
+          merge-multiple: true
+          path: packages
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: packages
+        run: |
+          shopt -s nullglob
+          assets=(mathshaper-*.zip mathshaper-*.tar.gz)
+          test "${#assets[@]}" -eq 3
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" SHA256SUMS --draft --verify-tag \
+            --title "mathshaper $GITHUB_REF_NAME" \
+            --notes "VST3 packages for Windows x64, Linux x86-64 and universal macOS. These builds do not include publisher signing or Apple notarization."
