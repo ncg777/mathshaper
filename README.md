@@ -2,6 +2,8 @@
 
 **A JUCE VST3 waveshaper for Windows, Linux and macOS.** Choose from 33 GateRunner transfer curves or type an equation and adjust the controls it generates. See [installation and use](INSTALL.md) and the [product and DSP specification](SPECIFICATION.md).
 
+![MathShaper plug-in editor showing a custom formula, its transfer curve, and three coefficient controls](docs/mathshaper.png)
+
 ## Build and test
 
 Use CMake 3.22 or newer and a C++20 toolchain. From the repository root, select `windows-release`, `linux-release` or `macos-universal-release` in these commands:
